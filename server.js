@@ -111,13 +111,13 @@ async function oldal(admin) {
   const kepek = (await lista()).map(k => {
     const j = esc(k.context?.custom?.jegyzet || '');
     const kicsi = k.secure_url.replace('/upload/', '/upload/w_600,c_limit,q_auto,f_auto/');
-    const le = k.secure_url.replace('/upload/', '/upload/fl_attachment/');
+    const le = k.secure_url.replace('/upload/', '/upload/fl_attachment/').replace(/\.\w+$/, '.png'); // PNG-ként
     const urlap = admin
       ? `<form class="sor" method="post" action="/admin/jegyzet"><input type="hidden" name="id" value="${k.public_id}"><input name="jegyzet" value="${j}" maxlength="200" placeholder="Jegyzet"> <button>Mentés</button></form>
 <form class="sor" method="post" action="/admin/torles" onsubmit="return confirm('Biztosan törlöd?')"><input type="hidden" name="id" value="${k.public_id}"><button class="veszely">Törlés</button></form>`
       : '';
     return `<figure data-j="${j}" data-url="${k.secure_url}"><img src="${kicsi}" alt="${j || 'Feltöltött kép'}" loading="lazy">
-<figcaption>${j}<br><small>${new Date(k.created_at).toLocaleDateString('hu-HU')}</small> · <a href="${le}">Letöltés</a></figcaption>${urlap}</figure>`;
+<figcaption>${j}<br><small>${new Date(k.created_at).toLocaleDateString('hu-HU')}</small> · <a href="${le}">Letöltés (PNG)</a></figcaption>${urlap}</figure>`;
   }).join('');
 
   return `<!doctype html><html lang="hu"><meta charset="utf-8">
