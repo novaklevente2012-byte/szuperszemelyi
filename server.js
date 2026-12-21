@@ -36,44 +36,120 @@ async function lista() {
   return kepek;
 }
 
-async function oldal(admin, keres = '') {
-  const kicsi = t => t.toLocaleLowerCase('hu');
-  const kepek = (await lista())
-    .map(k => ({ ...k, jegyzet: k.context?.custom?.jegyzet || '' }))
-    .filter(k => kicsi(k.jegyzet).includes(kicsi(keres)))
-    .map(k => `<figure><a href="${k.secure_url}"><img src="${k.secure_url}" alt="${esc(k.jegyzet || 'Feltöltött kép')}" loading="lazy"></a>${
-      admin
-        ? `<form method="post" action="/admin/jegyzet"><input type="hidden" name="id" value="${k.public_id}"><input name="jegyzet" value="${esc(k.jegyzet)}" maxlength="200" placeholder="Jegyzet"> <button>Mentés</button></form>
-<form method="post" action="/admin/torles"><input type="hidden" name="id" value="${k.public_id}"><button>Törlés</button></form>`
-        : `<figcaption>${esc(k.jegyzet)}</figcaption>`
-    }</figure>`)
-    .join('');
+const STILUS = `
+:root{color-scheme:light dark;--bg:#e9eef0;--card:#fff;--ink:#13262f;--muted:#5b7079;--accent:#1f6f8b;--on:#fff;--line:#c5d1d6}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1a20;--card:#182831;--ink:#e6eff2;--muted:#9bb0b9;--accent:#6cc0da;--on:#08222b;--line:#2c434e}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 system-ui,sans-serif}
+main{max-width:75rem;margin:auto;padding:1.25rem}
+header{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:end;gap:.5rem;border-bottom:3px solid var(--accent)}
+h1{margin:0;font-size:clamp(2.5rem,9vw,4.5rem);line-height:1.1;letter-spacing:-.04em}a{color:var(--accent)}
+button,input,.gomb{font:inherit;padding:.5rem .8rem;border-radius:8px;border:1px solid var(--line);background:var(--card);color:var(--ink);max-width:100%;cursor:pointer;text-decoration:none}
+.fo{background:var(--accent);border-color:var(--accent);color:var(--on)}.veszely{color:#d0453a}
+.sor{display:flex;flex-wrap:wrap;gap:.5rem;margin:.8rem 0}.sor input[type=search]{flex:1;min-width:12rem}
+.fal{columns:17rem;column-gap:1rem}
+figure{margin:0 0 1rem;break-inside:avoid;background:var(--card);border-radius:12px;overflow:hidden;box-shadow:0 2px 10px #0002;transition:transform .2s}
+figure:hover{transform:translateY(-3px)}figure>img{display:block;width:100%;cursor:zoom-in}
+figcaption,.also{padding:.5rem .8rem;overflow-wrap:anywhere}small{color:var(--muted)}figure .sor{margin:0;padding:0 .8rem .8rem}
+dialog{border:0;background:none;padding:0;max-width:96vw;text-align:center;color:#fff}dialog::backdrop{background:#000d}
+#fel{position:fixed;right:1rem;bottom:1rem}
+dialog img{max-width:94vw;max-height:80vh;display:block;margin:auto}[hidden]{display:none}
+@media(prefers-reduced-motion:reduce){figure{transition:none}}`;
+
+// A böngészőben futó rész: azonnali keresés, rendezés, nagyítás lapozással
+const SCRIPT = `
+const fal = document.querySelector('.fal'), q = document.getElementById('q'), d = document.querySelector('dialog');
+let akt = 0;
+const lathato = () => [...fal.querySelectorAll('figure:not([hidden])')];
+function szur() {
+  const s = q.value.trim().toLocaleLowerCase('hu');
+  for (const f of fal.querySelectorAll('figure')) f.hidden = !f.dataset.j.toLocaleLowerCase('hu').includes(s);
+  document.getElementById('db').textContent = lathato().length + ' kép';
+}
+function mutat(n) {
+  const l = lathato(); akt = (n + l.length) % l.length;
+  d.querySelector('img').src = l[akt].dataset.url;
+  d.querySelector('p').textContent = l[akt].dataset.j;
+}
+q.oninput = szur;
+document.getElementById('rend').onclick = e => {
+  fal.append(...[...fal.querySelectorAll('figure')].reverse());
+  e.target.textContent = e.target.textContent === 'Legújabb elöl' ? 'Legrégebbi elöl' : 'Legújabb elöl';
+};
+fal.onclick = e => { if (e.target.tagName === 'IMG') { mutat(lathato().indexOf(e.target.closest('figure'))); d.showModal(); } };
+d.onclick = e => {
+  const l = e.target.dataset.l;
+  if (l) mutat(akt + Number(l));
+  else if (e.target.id === 'masol') navigator.clipboard.writeText(lathato()[akt].dataset.url)
+    .then(() => e.target.textContent = 'Kimásolva!', () => e.target.textContent = 'Nem sikerült');
+  else d.close();
+};
+// Képméret váltása, a böngésző megjegyzi
+const meretek = ['17rem', '11rem', '28rem'];
+let m = 0;
+try { m = Number(localStorage.getItem('meret')) || 0; } catch {}
+fal.style.columnWidth = meretek[m];
+document.getElementById('meret').onclick = () => {
+  m = (m + 1) % meretek.length; fal.style.columnWidth = meretek[m];
+  try { localStorage.setItem('meret', m); } catch {}
+};
+document.getElementById('fel').onclick = () => scrollTo({ top: 0, behavior: 'smooth' });
+// #címkék a jegyzetben: kattintásra szűr
+for (const f of fal.querySelectorAll('figure')) {
+  const c = f.querySelector('figcaption'), elso = c.firstChild;
+  if (!f.dataset.j.includes('#') || elso.nodeType !== 3) continue;
+  elso.replaceWith(...f.dataset.j.split(/(#[^\\s#]+)/).map(t => {
+    if (t[0] !== '#' || t.length < 2) return document.createTextNode(t);
+    const a = document.createElement('a'); a.href = '#'; a.textContent = t;
+    a.onclick = e => { e.preventDefault(); q.value = t; szur(); };
+    return a;
+  }));
+}
+d.onkeydown = e => { if (e.key === 'ArrowLeft') mutat(akt - 1); if (e.key === 'ArrowRight') mutat(akt + 1); };
+szur();`;
+
+async function oldal(admin) {
+  const kepek = (await lista()).map(k => {
+    const j = esc(k.context?.custom?.jegyzet || '');
+    const kicsi = k.secure_url.replace('/upload/', '/upload/w_600,c_limit,q_auto,f_auto/');
+    const le = k.secure_url.replace('/upload/', '/upload/fl_attachment/');
+    const urlap = admin
+      ? `<form class="sor" method="post" action="/admin/jegyzet"><input type="hidden" name="id" value="${k.public_id}"><input name="jegyzet" value="${j}" maxlength="200" placeholder="Jegyzet"> <button>Mentés</button></form>
+<form class="sor" method="post" action="/admin/torles" onsubmit="return confirm('Biztosan törlöd?')"><input type="hidden" name="id" value="${k.public_id}"><button class="veszely">Törlés</button></form>`
+      : '';
+    return `<figure data-j="${j}" data-url="${k.secure_url}"><img src="${kicsi}" alt="${j || 'Feltöltött kép'}" loading="lazy">
+<figcaption>${j}<br><small>${new Date(k.created_at).toLocaleDateString('hu-HU')}</small> · <a href="${le}">Letöltés</a></figcaption>${urlap}</figure>`;
+  }).join('');
+
   return `<!doctype html><html lang="hu"><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>Képfal</title>
-<style>:root{color-scheme:light dark}body{font-family:system-ui;max-width:70rem;margin:auto;padding:1rem}
-.fal{columns:16rem}figure{margin:0 0 1rem;break-inside:avoid;overflow-wrap:anywhere}img{width:100%}button,input{font:inherit;padding:.4rem;max-width:100%}</style>
-<h1>Képfal</h1>
-${admin
-  ? `<form method="post" action="/admin" enctype="multipart/form-data"><input type="file" name="kep" accept="image/*" required> <input name="jegyzet" maxlength="200" placeholder="Jegyzet"> <button>Feltöltés</button></form><p><a href="/">Vissza a képekhez</a></p>`
-  : '<p><a href="/admin">Rendszergazda</a></p>'}
-<form action="${admin ? '/admin' : '/'}"><input type="search" name="q" value="${esc(keres)}" placeholder="Keresés a jegyzetekben"> <button>Keresés</button></form>
-<div class="fal">${kepek || (keres ? 'Nincs találat.' : 'Még nincs kép.')}</div></html>`;
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Képfal</title><style>${STILUS}</style>
+<main><header><h1>Képfal</h1><p>${admin ? '<a href="/">Látogatói nézet</a>' : '<a href="/admin">Rendszergazda</a>'}</p></header>
+${admin ? `<form class="sor" method="post" action="/admin" enctype="multipart/form-data"><input type="file" name="kep" accept="image/*" multiple required><input name="jegyzet" maxlength="200" placeholder="Jegyzet"><button class="fo">Feltöltés (max. 10 kép)</button></form>` : ''}
+<div class="sor"><input type="search" id="q" placeholder="Keresés a jegyzetekben"><button id="rend">Legújabb elöl</button><button id="meret">Képméret</button></div>
+<p><small id="db"></small></p>
+<div class="fal">${kepek}</div></main>
+<dialog><img alt=""><p></p><button data-l="-1">‹ Előző</button> <button>Bezárás</button> <button data-l="1">Következő ›</button> <button id="masol">Link másolása</button></dialog>
+<button id="fel" aria-label="Vissza a tetejére">↑</button>
+<script>${SCRIPT}</script></html>`;
 }
 
 const szoveg = v => String(v || '').trim().slice(0, 200);
 
-app.get('/', async (req, res) => res.send(await oldal(false, szoveg(req.query.q))));
-app.get('/admin', vedett, async (req, res) => res.send(await oldal(true, szoveg(req.query.q))));
+app.get('/', async (req, res) => res.send(await oldal(false)));
+app.get('/admin', vedett, async (req, res) => res.send(await oldal(true)));
 
-app.post('/admin', vedett, upload.single('kep'), (req, res, next) => {
-  if (!req.file) return res.redirect('/admin');
+app.post('/admin', vedett, upload.array('kep', 10), async (req, res) => {
   const jegyzet = szoveg(req.body.jegyzet);
-  cloud.uploader
-    .upload_stream(
-      { public_id: 'kepfal/' + Date.now(), allowed_formats: ['jpg', 'png', 'gif', 'webp'],
-        context: jegyzet ? { jegyzet } : undefined },
-      hiba => { tar = null; hiba ? next(hiba) : res.redirect('/admin'); })
-    .end(req.file.buffer);
+  const eredmeny = await Promise.allSettled((req.files || []).map((f, i) => new Promise((ok, baj) =>
+    cloud.uploader
+      .upload_stream(
+        { public_id: 'kepfal/' + Date.now() + '-' + i, allowed_formats: ['jpg', 'png', 'gif', 'webp'],
+          context: jegyzet ? { jegyzet } : undefined },
+        hiba => (hiba ? baj(hiba) : ok()))
+      .end(f.buffer))));
+  tar = null;
+  const rossz = eredmeny.find(e => e.status === 'rejected');
+  if (rossz) throw rossz.reason;
+  res.redirect('/admin');
 });
 
 app.post('/admin/torles', vedett, async (req, res) => {
